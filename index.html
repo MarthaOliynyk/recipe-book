@@ -1,1 +1,130 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#fff8e9">
+    <title>Смачна пригода — рецепти з холодильника</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main id="login-screen" class="login-screen">
+      <section class="login-card">
+        <div class="brand brand-large"><span class="brand-emoji" aria-hidden="true">🥣</span> Смачна пригода</div>
+        <div class="login-illustration" aria-hidden="true"><span>🍓</span><span>🥕</span><span>🥚</span></div>
+        <p class="kicker">ТВОЯ КУХНЯ. ТВОЇ ПРАВИЛА!</p>
+        <h1>Готовий до<br>смачної пригоди?</h1>
+        <p class="intro-copy">Увійди та дізнайся, що можна приготувати з того, що є вдома.</p>
+        <form id="login-form" class="login-form">
+          <label for="login-password">Пароль</label>
+          <div class="password-input-wrap">
+            <input id="login-password" type="password" autocomplete="current-password" placeholder="Напиши пароль" required>
+            <button id="toggle-password" class="password-toggle" type="button" aria-controls="login-password" aria-pressed="false">Показати</button>
+          </div>
+          <p id="login-error" class="error-message" role="alert" hidden>Не той пароль. Спробуй ще раз!</p>
+          <button id="login-button" class="button button-primary button-wide" type="submit">На кухню <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="little-note">Попроси дорослого бути поруч, коли готуєш 💛</p>
+      </section>
+    </main>
 
+    <main id="app-screen" class="app-screen" hidden>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Смачна пригода — головна"><span class="brand-emoji" aria-hidden="true">🥣</span> Смачна пригода</a>
+        <button id="logout-button" class="button button-light button-small" type="button">Вийти</button>
+      </header>
+
+      <section id="home-screen" class="screen home-screen">
+        <div class="welcome-card">
+          <div class="welcome-copy">
+            <p class="kicker">ПРИВІТ, КУХОННИЙ ДОСЛІДНИК!</p>
+            <h1>Що сьогодні<br>вигадуємо?</h1>
+            <p>Обери продукти з холодильника — і ШІ придумає для них смачну місію.</p>
+            <button id="create-recipe-button" class="button button-primary" type="button"><span aria-hidden="true">✨</span> Створити рецепт</button>
+          </div>
+          <div class="welcome-art" aria-hidden="true">
+            <span class="art-spark spark-one">✦</span>
+            <span class="art-spark spark-two">✦</span>
+            <span class="art-bowl">🍲</span>
+            <span class="art-carrot">🥕</span>
+          </div>
+        </div>
+        <div class="section-heading">
+          <div><p class="kicker">ТВОЇ ВИНАХОДИ</p><h2>Книга пригод <span id="recipe-count" class="count-badge">0</span></h2></div>
+        </div>
+        <div id="recipe-list" class="recipe-list"></div>
+      </section>
+
+      <section id="wizard-screen" class="screen wizard-screen" hidden>
+        <button id="wizard-back-button" class="back-button" type="button">← Назад</button>
+        <div class="wizard-card">
+          <div class="step-indicator"><span class="step-dot active"></span><span class="step-line"></span><span class="step-dot"></span></div>
+          <p id="wizard-kicker" class="kicker">КРОК 1 З 2</p>
+
+          <form id="recipe-name-form" class="wizard-step">
+            <div class="wizard-emoji" aria-hidden="true">🪄</div>
+            <h1>Як назвемо<br>твою пригоду?</h1>
+            <p>Придумай назву для рецепта. Можна смішну!</p>
+            <label class="sr-only" for="recipe-name">Назва пригоди</label>
+            <input id="recipe-name" class="big-input" type="text" maxlength="50" placeholder="Наприклад, Супер-сніданок" required>
+            <button class="button button-primary button-wide" type="submit">Далі: оберемо продукти <span aria-hidden="true">→</span></button>
+          </form>
+
+          <div id="ingredients-step" class="wizard-step" hidden>
+            <div class="wizard-emoji" aria-hidden="true">🧺</div>
+            <h1>Що є в<br>холодильнику?</h1>
+            <p>Додай від 5 до 10 продуктів. По одному — і тисни «Додати».</p>
+            <form id="ingredient-form" class="ingredient-entry">
+              <label class="sr-only" for="ingredient-input">Назва продукту</label>
+              <input id="ingredient-input" class="big-input" type="text" maxlength="60" placeholder="Наприклад, яблуко">
+              <button id="add-ingredient-button" class="button button-secondary" type="submit">Додати <span aria-hidden="true">＋</span></button>
+            </form>
+            <div class="ingredient-counter"><span id="ingredient-count">0</span> з 10 продуктів <span id="ingredient-hint">Ще потрібно 5</span></div>
+            <ul id="ingredient-list" class="ingredient-list" aria-live="polite"></ul>
+            <button id="generate-button" class="button button-primary button-wide" type="button" disabled><span aria-hidden="true">✨</span> Придумати страву</button>
+          </div>
+          <p class="safety-reminder"><span aria-hidden="true">🧑‍🍳</span> Біля плити й ножів завжди клич дорослого!</p>
+        </div>
+      </section>
+
+      <section id="loading-screen" class="screen loading-screen" hidden>
+        <div class="loading-card">
+          <div class="loading-pot" aria-hidden="true">🍲</div>
+          <p class="kicker">ШІ ВЖЕ ВИГАДУЄ...</p>
+          <h1>Перемішуємо<br>ідеї!</h1>
+          <p>Зараз холодильник відкриє свій смачний секрет.</p>
+          <span class="loading-dots" aria-hidden="true">● ● ●</span>
+        </div>
+      </section>
+
+      <section id="result-screen" class="screen result-screen" hidden>
+        <button id="result-home-button" class="back-button" type="button">← До книги пригод</button>
+        <article class="result-card">
+          <div class="result-banner">
+            <span class="result-stamp">ТВОЯ НОВА<br>МІСІЯ</span>
+            <span class="result-food" aria-hidden="true">🍽️</span>
+            <span class="confetti confetti-one" aria-hidden="true">✦</span>
+            <span class="confetti confetti-two" aria-hidden="true">✦</span>
+          </div>
+          <div class="result-content">
+            <p class="kicker" id="result-adventure-name"></p>
+            <p id="result-mode" class="result-mode"></p>
+            <h1 id="result-dish-name"></h1>
+            <p id="result-intro" class="result-intro"></p>
+            <div class="quest-box"><span aria-hidden="true">🏆</span><p id="result-quest"></p></div>
+            <div class="result-columns">
+              <section><h2>Твій кошик</h2><ul id="result-ingredients"></ul></section>
+              <section><h2>План перемоги</h2><ol id="result-steps"></ol></section>
+            </div>
+            <p class="result-safety"><span aria-hidden="true">🧑‍🍳</span> <span id="result-adult-note"></span></p>
+            <button id="result-done-button" class="button button-primary button-wide" type="button">Гаразд, кухонний чемпіоне! <span aria-hidden="true">🎉</span></button>
+          </div>
+        </article>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
