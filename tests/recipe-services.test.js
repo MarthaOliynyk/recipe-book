@@ -9,8 +9,10 @@ const AuthService = require("../services/AuthService");
 const Recipe = require("../entities/Recipe");
 const JsonFileRecipeRepository = require("../repositories/JsonFileRecipeRepository");
 const RecipeService = require("../services/RecipeService");
+const RecipeApi = require("../services/RecipeApi");
 const RecipeValidation = require("../static/validation");
 const GeminiRecipeService = require("../services/GeminiRecipeService");
+const NetlifyBlobRecipeRepository = require("../repositories/NetlifyBlobRecipeRepository");
 
 function createTestRepository(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-book-test-"));
@@ -35,47 +37,47 @@ test("recipe service stores drafts, requires five ingredients, generates, and de
     }
   };
   const service = new RecipeService(repository, gemini);
-  const draft = service.create("Сніданок чемпіона");
-  assert.equal(service.rename(draft.id, "Сніданок для друзів").adventureName, "Сніданок для друзів");
+  const draft = await service.create("Сніданок чемпіона");
+  assert.equal((await service.rename(draft.id, "Сніданок для друзів")).adventureName, "Сніданок для друзів");
 
   await assert.rejects(service.generate(draft.id), (error) => error.status === 400);
   assert.equal(generateCalls, 0);
 
   for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
-    service.addIngredient(draft.id, ingredient);
+    await service.addIngredient(draft.id, ingredient);
   }
   const generated = await service.generate(draft.id);
   assert.equal(generated.blocked, false);
   assert.equal(generated.recipe.result.dishName, "Смачний мікс");
   assert.equal(new JsonFileRecipeRepository(repository.filePath).findById(draft.id).result.kind, "real");
 
-  service.delete(draft.id);
+  await service.delete(draft.id);
   assert.equal(repository.list().length, 0);
 });
 
-test("recipe names allow the selected alphabet and punctuation with at most three digits", (t) => {
+test("recipe names allow the selected alphabet and punctuation with at most three digits", async (t) => {
   const service = new RecipeService(createTestRepository(t), { generate: async () => ({ kind: "blocked", field: "all" }) });
   assert.equal(RecipeValidation.isValidRecipeName("Піца-2!"), true);
   assert.equal(RecipeValidation.isValidRecipeName("Chef's Meal? 123"), true);
   assert.equal(RecipeValidation.isValidRecipeName("Dish 1234"), false);
   assert.equal(RecipeValidation.isValidRecipeName("123"), false);
   assert.equal(RecipeValidation.isValidRecipeName("Meal @ 2"), false);
-  assert.throws(() => service.create("Dish 1234"), (error) => error.status === 400);
+  await assert.rejects(service.create("Dish 1234"), (error) => error.status === 400);
 
   const legacyRecipe = new Recipe({ adventureName: "Old @ title" });
   assert.equal(legacyRecipe.adventureName, "Old @ title");
 });
 
-test("ingredient validation keeps quantities and normalizes extra spaces", (t) => {
+test("ingredient validation keeps quantities and normalizes extra spaces", async (t) => {
   const service = new RecipeService(createTestRepository(t), { generate: async () => ({ kind: "blocked", field: "all" }) });
-  const recipe = service.create("Breakfast");
+  const recipe = await service.create("Breakfast");
   assert.equal(RecipeValidation.isValidIngredient("2 eggs"), true);
   assert.equal(RecipeValidation.isValidIngredient("кефір 2,5%"), true);
   assert.equal(RecipeValidation.isValidIngredient("борошно 250 г"), true);
   assert.equal(RecipeValidation.isValidIngredient("12345"), false);
   assert.equal(RecipeValidation.isValidIngredient("apple 🍎"), false);
 
-  const updated = service.addIngredient(recipe.id, "  2   eggs  ");
+  const updated = await service.addIngredient(recipe.id, "  2   eggs  ");
   assert.equal(updated.ingredients[0], "2 eggs");
 });
 
@@ -98,9 +100,9 @@ test("recipe service clears moderated ingredient text from the saved draft", asy
       return { kind: "blocked", field: "ingredients" };
     }
   });
-  const draft = service.create("Дружній сніданок");
+  const draft = await service.create("Дружній сніданок");
   for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
-    service.addIngredient(draft.id, ingredient);
+    await service.addIngredient(draft.id, ingredient);
   }
 
   const result = await service.generate(draft.id);
@@ -118,9 +120,9 @@ test("recipe service replaces a moderated adventure name and keeps the products"
       return { kind: "blocked", field: "adventureName" };
     }
   });
-  const draft = service.create("Назва для перевірки");
+  const draft = await service.create("Назва для перевірки");
   for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
-    service.addIngredient(draft.id, ingredient);
+    await service.addIngredient(draft.id, ingredient);
   }
 
   const result = await service.generate(draft.id);
@@ -179,4 +181,102 @@ test("auth service assigns roles and signs role-bearing expiring cookies", () =>
   assert.equal(auth.isAuthenticated(`${cookie}x`), false);
   assert.equal(auth.getRole(`${cookie}x`), null);
   assert.equal(auth.isAuthenticated(""), false);
+});
+
+test("recipe API keeps create and delete permissions separated by role", async (t) => {
+  const service = new RecipeService(createTestRepository(t), { generate: async () => ({}) });
+  const auth = new AuthService("user-password", "admin-password", "session-secret");
+  const api = new RecipeApi(auth, service);
+  const login = async (password) => api.handle({
+    method: "POST",
+    pathname: "/api/login",
+    readBody: async () => ({ password })
+  });
+  const userCookie = (await login("user-password")).headers["Set-Cookie"].split(";")[0];
+  const adminCookie = (await login("admin-password")).headers["Set-Cookie"].split(";")[0];
+  const create = (cookieHeader) => api.handle({
+    method: "POST",
+    pathname: "/api/recipes",
+    cookieHeader,
+    readBody: async () => ({ adventureName: "Сніданок" })
+  });
+
+  const created = await create(userCookie);
+  assert.equal(created.status, 201);
+  await assert.rejects(create(adminCookie), (error) => error.status === 403);
+  await assert.rejects(api.handle({
+    method: "DELETE",
+    pathname: `/api/recipes/${created.body.recipe.id}`,
+    cookieHeader: userCookie
+  }), (error) => error.status === 403);
+  assert.equal((await api.handle({
+    method: "DELETE",
+    pathname: `/api/recipes/${created.body.recipe.id}`,
+    cookieHeader: adminCookie
+  })).status, 204);
+});
+
+test("Netlify Blobs repository retries conditional-write conflicts without losing recipes", async () => {
+  let stored = null;
+  let etag = "initial";
+  let conflictOnce = true;
+  const concurrentRecipe = Recipe.create("Паралельний рецепт");
+  const store = {
+    async getWithMetadata() {
+      return stored === null ? null : { data: structuredClone(stored), etag };
+    },
+    async setJSON(key, value, options) {
+      if (conflictOnce) {
+        conflictOnce = false;
+        stored = [concurrentRecipe.toJSON()];
+        etag = "concurrent";
+        return { modified: false };
+      }
+      if (options.onlyIfNew && stored !== null) return { modified: false };
+      if (options.onlyIfMatch && options.onlyIfMatch !== etag) return { modified: false };
+      stored = structuredClone(value);
+      etag = `etag-${Date.now()}`;
+      return { modified: true };
+    }
+  };
+  const repository = new NetlifyBlobRecipeRepository(store);
+
+  const saved = await repository.save(Recipe.create("Мій рецепт"));
+  const recipes = await repository.list();
+  assert.deepEqual(recipes.map((recipe) => recipe.adventureName).sort(), ["Мій рецепт", "Паралельний рецепт"]);
+
+  const stale = await repository.findById(saved.id);
+  const current = await repository.findById(saved.id);
+  current.addIngredient("яблуко");
+  current.updatedAt = new Date(Date.parse(stale.updatedAt) + 1000).toISOString();
+  await repository.save(current, stale.updatedAt);
+  stale.setAdventureName("Застаріла зміна");
+  let conflict;
+  try {
+    await repository.save(stale, stale.updatedAt);
+  } catch (error) {
+    conflict = error;
+  }
+  assert.equal(conflict.status, 409);
+  assert.equal((await repository.findById(saved.id)).ingredients[0], "яблуко");
+});
+
+test("recipe repository rejects stale edits instead of overwriting newer recipe changes", async (t) => {
+  const repository = createTestRepository(t);
+  const initial = await repository.save(Recipe.create("Сніданок"));
+  const stale = await repository.findById(initial.id);
+  const current = await repository.findById(initial.id);
+  current.addIngredient("яблуко");
+  current.updatedAt = new Date(Date.parse(initial.updatedAt) + 1000).toISOString();
+  await repository.save(current, initial.updatedAt);
+  stale.setAdventureName("Інша назва");
+
+  let conflict;
+  try {
+    await repository.save(stale, initial.updatedAt);
+  } catch (error) {
+    conflict = error;
+  }
+  assert.equal(conflict.status, 409);
+  assert.equal(repository.findById(initial.id).adventureName, "Сніданок");
 });
