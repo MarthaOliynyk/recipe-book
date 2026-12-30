@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const zlib = require("node:zlib");
 const AuthService = require("../services/AuthService");
 const Recipe = require("../entities/Recipe");
 const JsonFileRecipeRepository = require("../repositories/JsonFileRecipeRepository");
@@ -13,6 +14,7 @@ const RecipeApi = require("../services/RecipeApi");
 const RecipeValidation = require("../static/validation");
 const GeminiRecipeService = require("../services/GeminiRecipeService");
 const NetlifyBlobRecipeRepository = require("../repositories/NetlifyBlobRecipeRepository");
+const { readGeminiInstructions } = require("../services/RuntimeSecrets");
 
 function createTestRepository(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-book-test-"));
@@ -279,4 +281,20 @@ test("recipe repository rejects stale edits instead of overwriting newer recipe 
   }
   assert.equal(conflict.status, 409);
   assert.equal(repository.findById(initial.id).adventureName, "Сніданок");
+});
+
+test("runtime secrets can load compressed Gemini instructions", (t) => {
+  const originalCompressed = process.env.GEMINI_INSTRUCTIONS_GZIP_BASE64;
+  const originalPlain = process.env.GEMINI_INSTRUCTIONS;
+  t.after(() => {
+    if (originalCompressed === undefined) delete process.env.GEMINI_INSTRUCTIONS_GZIP_BASE64;
+    else process.env.GEMINI_INSTRUCTIONS_GZIP_BASE64 = originalCompressed;
+    if (originalPlain === undefined) delete process.env.GEMINI_INSTRUCTIONS;
+    else process.env.GEMINI_INSTRUCTIONS = originalPlain;
+  });
+
+  const instructions = "Test instructions\nWith multiple lines.";
+  process.env.GEMINI_INSTRUCTIONS_GZIP_BASE64 = zlib.gzipSync(instructions).toString("base64");
+  delete process.env.GEMINI_INSTRUCTIONS;
+  assert.equal(readGeminiInstructions(), instructions);
 });
