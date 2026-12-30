@@ -58,7 +58,7 @@ Netlify-версія використовує Functions для API, Blobs для
    - `RECIPE_USER_PASSWORD`
    - `RECIPE_ADMIN_PASSWORD`
    - `GEMINI_API_KEY`
-   - `GEMINI_INSTRUCTIONS` — повний текст із локального `private/ai-instructions.md`
+   - `GEMINI_INSTRUCTIONS_GZIP_BASE64` — виконай `npm run encode:gemini-instructions` локально та встав у Value рядок, який команда виведе. Він містить стиснений текст із `private/ai-instructions.md`, щоб не перевищити ліміт Netlify.
    - `SESSION_SECRET` — випадковий довгий секрет. Його можна створити локально командою `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` і вставити в UI.
 3. Перевір локально з Netlify-середовищем: `npm run dev:netlify`.
 4. Створи попередній deploy: `netlify deploy --build`. Перевір URL і лише після перевірки опублікуй: `netlify deploy --build --prod`.
