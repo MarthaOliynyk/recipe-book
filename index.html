@@ -10,7 +10,7 @@
   <body>
     <main id="login-screen" class="login-screen">
       <section class="login-card">
-        <div class="brand brand-large"><span class="brand-emoji" aria-hidden="true">🥣</span> Смачна пригода</div>
+        <div class="brand brand-large"><span class="brand-emoji" aria-hidden="true">🥣</span> <span data-app-name>Смачна пригода</span></div>
         <div class="login-illustration" aria-hidden="true"><span>🍓</span><span>🥕</span><span>🥚</span></div>
         <p class="kicker">ТВОЯ КУХНЯ. ТВОЇ ПРАВИЛА!</p>
         <h1>Готовий до<br>смачної пригоди?</h1>
@@ -30,7 +30,7 @@
 
     <main id="app-screen" class="app-screen" hidden>
       <header class="topbar">
-        <a class="brand" href="#" aria-label="Смачна пригода — головна"><span class="brand-emoji" aria-hidden="true">🥣</span> Смачна пригода</a>
+        <a class="brand" href="#" data-app-home-link aria-label="Смачна пригода — головна"><span class="brand-emoji" aria-hidden="true">🥣</span> <span data-app-name>Смачна пригода</span></a>
         <button id="logout-button" class="button button-light button-small" type="button">Вийти</button>
       </header>
 
@@ -66,20 +66,20 @@
             <h1>Як назвемо<br>твою пригоду?</h1>
             <p>Придумай назву для рецепта. Можна смішну!</p>
             <label class="sr-only" for="recipe-name">Назва пригоди</label>
-            <input id="recipe-name" class="big-input" type="text" maxlength="50" placeholder="Наприклад, Супер-сніданок" required>
+            <input id="recipe-name" class="big-input" type="text" placeholder="Наприклад, Супер-сніданок" required>
             <button class="button button-primary button-wide" type="submit">Далі: оберемо продукти <span aria-hidden="true">→</span></button>
           </form>
 
           <div id="ingredients-step" class="wizard-step" hidden>
             <div class="wizard-emoji" aria-hidden="true">🧺</div>
             <h1>Що є в<br>холодильнику?</h1>
-            <p>Додай від 5 до 10 продуктів. По одному — і тисни «Додати».</p>
+            <p id="ingredient-guide">Додай від 5 до 10 продуктів. По одному — і тисни «Додати».</p>
             <form id="ingredient-form" class="ingredient-entry">
               <label class="sr-only" for="ingredient-input">Назва продукту</label>
-              <input id="ingredient-input" class="big-input" type="text" maxlength="60" placeholder="Наприклад, яблуко">
+              <input id="ingredient-input" class="big-input" type="text" placeholder="Наприклад, яблуко">
               <button id="add-ingredient-button" class="button button-secondary" type="submit">Додати <span aria-hidden="true">＋</span></button>
             </form>
-            <div class="ingredient-counter"><span id="ingredient-count">0</span> з 10 продуктів <span id="ingredient-hint">Ще потрібно 5</span></div>
+            <div class="ingredient-counter"><span id="ingredient-count">0</span> з <span id="ingredient-max-count">10</span> продуктів <span id="ingredient-hint">Ще потрібно 5</span></div>
             <ul id="ingredient-list" class="ingredient-list" aria-live="polite"></ul>
             <button id="generate-button" class="button button-primary button-wide" type="button" disabled><span aria-hidden="true">✨</span> Придумати страву</button>
           </div>
@@ -114,6 +114,7 @@
             <div class="quest-box"><span aria-hidden="true">🏆</span><p id="result-quest"></p></div>
             <div class="result-columns">
               <section><h2>Твій кошик</h2><ul id="result-ingredients"></ul></section>
+              <section class="result-illustration"><h2>Ілюстрація страви</h2><svg id="result-artwork"></svg></section>
               <section><h2>План перемоги</h2><ol id="result-steps"></ol></section>
             </div>
             <p class="result-safety"><span aria-hidden="true">🧑‍🍳</span> <span id="result-adult-note"></span></p>
@@ -125,6 +126,8 @@
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     </main>
 
+    <script src="static/config.js"></script>
+    <script src="static/validation.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
