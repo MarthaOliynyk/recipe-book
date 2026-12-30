@@ -6,6 +6,7 @@
     "start": "node server.js",
     "dev:netlify": "npm run build && netlify dev",
     "build": "node scripts/build.js",
+    "encode:gemini-instructions": "node scripts/encode-gemini-instructions.js",
     "test": "node --test tests/recipe-services.test.js"
   },
   "engines": {
