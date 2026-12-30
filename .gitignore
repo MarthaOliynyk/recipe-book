@@ -1,3 +1,6 @@
 /secrets.js
 /private/
 /database/
+/node_modules/
+/dist/
+/.netlify/
