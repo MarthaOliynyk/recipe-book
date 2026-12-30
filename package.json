@@ -1,0 +1,17 @@
+{
+  "name": "recipe-book",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev:netlify": "npm run build && netlify dev",
+    "build": "node scripts/build.js",
+    "test": "node --test tests/recipe-services.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^10.7.13"
+  }
+}
