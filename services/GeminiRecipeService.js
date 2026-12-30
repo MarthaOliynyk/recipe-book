@@ -99,7 +99,7 @@ class GeminiRecipeService {
     if (!response.ok) {
       console.error(`${CONFIG.geminiName} API returned HTTP ${response.status}.`);
       if (response.status === 401 || response.status === 403) {
-        throw new AppError(502, `${CONFIG.geminiName} не прийняв API-ключ. Перевір локальний secrets.js.`);
+        throw new AppError(502, `${CONFIG.geminiName} не прийняв API-ключ. Перевір налаштування сервера.`);
       }
       if (response.status === 429) {
         throw new AppError(502, "Зараз забагато запитів до ШІ. Зачекай трохи й спробуй ще раз.");
