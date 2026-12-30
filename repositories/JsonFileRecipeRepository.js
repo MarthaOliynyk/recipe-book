@@ -30,9 +30,12 @@ class JsonFileRecipeRepository {
     return this.list().find((recipe) => recipe.id === id) || null;
   }
 
-  save(recipe) {
+  save(recipe, expectedUpdatedAt) {
     const recipes = this.list();
     const index = recipes.findIndex((item) => item.id === recipe.id);
+    if (expectedUpdatedAt !== undefined && (index === -1 || recipes[index].updatedAt !== expectedUpdatedAt)) {
+      throw new AppError(409, "Рецепт уже змінився в іншій вкладці. Онови сторінку й спробуй ще раз.");
+    }
     if (index === -1) recipes.push(recipe);
     else recipes[index] = recipe;
     this.write(recipes);
