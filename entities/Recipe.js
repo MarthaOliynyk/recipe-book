@@ -35,7 +35,15 @@ function normalizeResult(result) {
 }
 
 class Recipe {
-  constructor({ id = crypto.randomUUID(), adventureName, ingredients = [], result = null, createdAt, updatedAt } = {}) {
+  constructor({
+    id = crypto.randomUUID(),
+    adventureName,
+    ingredients = [],
+    result = null,
+    generationInteractionId = null,
+    createdAt,
+    updatedAt
+  } = {}) {
     this.id = typeof id === "string" && id ? id : crypto.randomUUID();
     this.adventureName = validateText(adventureName, "Назва пригоди", CONFIG.maxNameLength);
     if (!Array.isArray(ingredients) || ingredients.length > CONFIG.maxIngredients) {
@@ -48,6 +56,9 @@ class Recipe {
       return ingredient.trim();
     });
     this.result = normalizeResult(result);
+    this.generationInteractionId = typeof generationInteractionId === "string" && generationInteractionId
+      ? generationInteractionId
+      : null;
     const now = new Date().toISOString();
     this.createdAt = typeof createdAt === "string" && !Number.isNaN(Date.parse(createdAt)) ? createdAt : now;
     this.updatedAt = typeof updatedAt === "string" && !Number.isNaN(Date.parse(updatedAt)) ? updatedAt : this.createdAt;
@@ -108,11 +119,28 @@ class Recipe {
 
   clearResult() {
     this.result = null;
+    this.generationInteractionId = null;
+    return this;
+  }
+
+  setGenerationInteractionId(id) {
+    if (typeof id !== "string" || !id) {
+      throw new AppError(400, "Завдання генерації має неправильний формат.");
+    }
+    this.generationInteractionId = id;
+    this.updatedAt = new Date().toISOString();
+    return this;
+  }
+
+  clearGenerationInteractionId() {
+    this.generationInteractionId = null;
+    this.updatedAt = new Date().toISOString();
     return this;
   }
 
   setResult(result) {
     this.result = normalizeResult(result);
+    this.generationInteractionId = null;
     this.updatedAt = new Date().toISOString();
     return this;
   }
@@ -123,6 +151,7 @@ class Recipe {
       adventureName: this.adventureName,
       ingredients: [...this.ingredients],
       result: this.result,
+      generationInteractionId: this.generationInteractionId,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt
     };
