@@ -24,6 +24,8 @@ let recipes = [];
 let draftRecipe = null;
 let currentRole = null;
 let toastTimer;
+const generationPollIntervalMs = 2000;
+const generationMaxWaitMs = 3 * 60 * 1000;
 
 document.title = CONFIG.appTitle;
 document.querySelectorAll("[data-app-name]").forEach((element) => {
@@ -432,9 +434,26 @@ async function handleLogin(event) {
 
 async function createRecipe() {
   if (!draftRecipe) return;
+  generateButton.disabled = true;
   showScreen("loading-screen");
   try {
-    const result = await api(generateApiPath(draftRecipe.id), { method: "POST" });
+    let result = await api(generateApiPath(draftRecipe.id), { method: "POST" });
+    const deadline = Date.now() + generationMaxWaitMs;
+    while (result.status === "pending" && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, generationPollIntervalMs));
+      result = await api(generateApiPath(draftRecipe.id), { method: "GET" });
+      if (result.recipe) {
+        draftRecipe = result.recipe;
+        upsertRecipe(draftRecipe);
+        renderRecipes();
+      }
+    }
+    if (result.status === "pending") {
+      throw new Error("Генерація ще триває. Натисни «Придумати страву» ще раз, щоб перевірити результат.");
+    }
+    if (result.status === "idle") {
+      throw new Error("Не знайдено активної генерації. Спробуй ще раз.");
+    }
     if (result.blocked) {
       draftRecipe = result.recipe;
       upsertRecipe(draftRecipe);
@@ -463,6 +482,10 @@ async function createRecipe() {
     showScreen("wizard-screen");
     setWizardStep("ingredients");
     showToast(error.message || "Не вдалося зв'язатися з ШІ. Спробуй пізніше.", true);
+  } finally {
+    generateButton.disabled = !draftRecipe
+      || draftRecipe.ingredients.length < CONFIG.minIngredients
+      || draftRecipe.ingredients.length > CONFIG.maxIngredients;
   }
 }
 
@@ -625,6 +648,7 @@ $("#result-done-button").addEventListener("click", () => {
 async function restoreSession() {
   try {
     const session = await api(CONFIG.apiSessionPath);
+    if (!session.authenticated) return;
     setCurrentRole(session.role);
     await loadRecipes();
     loginScreen.hidden = true;
