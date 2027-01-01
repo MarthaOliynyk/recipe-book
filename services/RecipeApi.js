@@ -9,6 +9,15 @@ function decodePath(pathname) {
   }
 }
 
+function serializeRecipe(recipe) {
+  const { generationInteractionId, ...data } = recipe.toJSON();
+  return data;
+}
+
+function serializeGeneration(result) {
+  return result.recipe ? { ...result, recipe: serializeRecipe(result.recipe) } : result;
+}
+
 class RecipeApi {
   constructor(authService, recipeService) {
     this.authService = authService;
@@ -37,7 +46,7 @@ class RecipeApi {
 
     if (method === "GET" && pathname === CONFIG.apiSessionPath) {
       const role = this.authService.getRole(cookieHeader);
-      if (!role) return { status: 401, body: { authenticated: false } };
+      if (!role) return { status: 200, body: { authenticated: false } };
       return { status: 200, body: { authenticated: true, role } };
     }
 
@@ -54,21 +63,21 @@ class RecipeApi {
 
     if (method === "GET" && pathname === CONFIG.apiRecipesPath) {
       const recipes = await this.recipeService.list();
-      return { status: 200, body: { recipes: recipes.map((recipe) => recipe.toJSON()) } };
+      return { status: 200, body: { recipes: recipes.map(serializeRecipe) } };
     }
 
     if (method === "POST" && pathname === CONFIG.apiRecipesPath) {
       requireRole("user");
       const body = await readBody();
       const recipe = await this.recipeService.create(body.adventureName);
-      return { status: 201, body: { recipe: recipe.toJSON() } };
+      return { status: 201, body: { recipe: serializeRecipe(recipe) } };
     }
 
     if (method === "POST" && pathname === CONFIG.apiImportRecipesPath) {
       requireRole("user");
       const body = await readBody();
       const recipes = await this.recipeService.importLegacy(body.recipes);
-      return { status: 200, body: { recipes: recipes.map((recipe) => recipe.toJSON()) } };
+      return { status: 200, body: { recipes: recipes.map(serializeRecipe) } };
     }
 
     const recipePathPrefix = `${CONFIG.apiRecipesPath}/`;
@@ -83,7 +92,7 @@ class RecipeApi {
       requireRole("user");
       const body = await readBody();
       const recipe = await this.recipeService.rename(recipeId, body.adventureName);
-      return { status: 200, body: { recipe: recipe.toJSON() } };
+      return { status: 200, body: { recipe: serializeRecipe(recipe) } };
     }
 
     if (method === "DELETE" && parts.length === 1) {
@@ -96,19 +105,24 @@ class RecipeApi {
       requireRole("user");
       const body = await readBody();
       const recipe = await this.recipeService.addIngredient(recipeId, body.ingredient);
-      return { status: 200, body: { recipe: recipe.toJSON() } };
+      return { status: 200, body: { recipe: serializeRecipe(recipe) } };
     }
 
     if (method === "DELETE" && parts.length === 3 && parts[1] === CONFIG.apiIngredientSegment) {
       requireRole("user");
       const index = Number(parts[2]);
       const recipe = await this.recipeService.removeIngredient(recipeId, index);
-      return { status: 200, body: { recipe: recipe.toJSON() } };
+      return { status: 200, body: { recipe: serializeRecipe(recipe) } };
     }
 
     if (method === "POST" && parts.length === 2 && parts[1] === CONFIG.apiGenerateSegment) {
       requireRole("user");
-      return { status: 200, body: await this.recipeService.generate(recipeId) };
+      return { status: 200, body: serializeGeneration(await this.recipeService.generate(recipeId)) };
+    }
+
+    if (method === "GET" && parts.length === 2 && parts[1] === CONFIG.apiGenerateSegment) {
+      requireRole("user");
+      return { status: 200, body: serializeGeneration(await this.recipeService.pollGeneration(recipeId)) };
     }
 
     return { status: 404, body: { error: "Сторінку не знайдено." } };
