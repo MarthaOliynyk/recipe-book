@@ -1,16 +1,15 @@
 import { getStore } from "@netlify/blobs";
-import { createRequire } from "node:module";
 import crypto from "node:crypto";
+import AppError from "../../core/AppError.js";
+import CONFIG from "../../static/config.js";
+import AuthService from "../../services/AuthService.js";
+import GeminiRecipeService from "../../services/GeminiRecipeService.js";
+import NetlifyBlobRecipeRepository from "../../repositories/NetlifyBlobRecipeRepository.js";
+import RecipeApi from "../../services/RecipeApi.js";
+import RecipeService from "../../services/RecipeService.js";
+import RuntimeSecrets from "../../services/RuntimeSecrets.js";
 
-const require = createRequire(import.meta.url);
-const AppError = require("../../core/AppError");
-const CONFIG = require("../../static/config");
-const AuthService = require("../../services/AuthService");
-const GeminiRecipeService = require("../../services/GeminiRecipeService");
-const NetlifyBlobRecipeRepository = require("../../repositories/NetlifyBlobRecipeRepository");
-const RecipeApi = require("../../services/RecipeApi");
-const RecipeService = require("../../services/RecipeService");
-const { readGeminiInstructions, readSecret } = require("../../services/RuntimeSecrets");
+const { readGeminiInstructions, readSecret } = RuntimeSecrets;
 
 const password = readSecret("password");
 const adminPassword = readSecret("adminPassword");
