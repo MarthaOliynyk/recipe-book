@@ -19,7 +19,7 @@ const RECIPE_CONFIG = {
   geminiEndpoint: "https://generativelanguage.googleapis.com/v1beta/interactions",
   geminiModel: "gemini-helium",
   geminiApiRevision: "2026-05-20",
-  geminiTimeoutMs: 45000,
+  geminiTimeoutMs: 15000,
   sessionCookieName: "recipe_session",
   sessionDurationMs: 24 * 60 * 60 * 1000,
   serverHost: "127.0.0.1",
