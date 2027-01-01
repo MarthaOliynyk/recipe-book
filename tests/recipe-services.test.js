@@ -26,15 +26,21 @@ test("recipe service stores drafts, requires five ingredients, generates, and de
   const repository = createTestRepository(t);
   let generateCalls = 0;
   const gemini = {
-    async generate() {
+    async startGeneration() {
       generateCalls += 1;
+      return { status: "pending", id: "interaction-1" };
+    },
+    async getGeneration() {
       return {
-        kind: "real",
-        dishName: "Смачний мікс",
-        intro: "Проста страва.",
-        quest: "Збери кошик!",
-        steps: ["Помий продукти.", "Змішай усе.", "Поклич дорослого."],
-        adultNote: "Гаряче готує дорослий."
+        status: "completed",
+        result: {
+          kind: "real",
+          dishName: "Смачний мікс",
+          intro: "Проста страва.",
+          quest: "Збери кошик!",
+          steps: ["Помий продукти.", "Змішай усе.", "Поклич дорослого."],
+          adultNote: "Гаряче готує дорослий."
+        }
       };
     }
   };
@@ -48,10 +54,17 @@ test("recipe service stores drafts, requires five ingredients, generates, and de
   for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
     await service.addIngredient(draft.id, ingredient);
   }
-  const generated = await service.generate(draft.id);
+  const started = await service.generate(draft.id);
+  assert.equal(started.status, "pending");
+  assert.equal(started.recipe.generationInteractionId, "interaction-1");
+  assert.equal((await service.generate(draft.id)).status, "pending");
+  assert.equal(generateCalls, 1);
+  const generated = await service.pollGeneration(draft.id);
+  assert.equal(generated.status, "completed");
   assert.equal(generated.blocked, false);
   assert.equal(generated.recipe.result.dishName, "Смачний мікс");
   assert.equal(new JsonFileRecipeRepository(repository.filePath).findById(draft.id).result.kind, "real");
+  assert.equal(new JsonFileRecipeRepository(repository.filePath).findById(draft.id).generationInteractionId, null);
 
   await service.delete(draft.id);
   assert.equal(repository.list().length, 0);
@@ -97,9 +110,12 @@ test("recipe service clears moderated ingredient text from the saved draft", asy
   const repository = createTestRepository(t);
   let generateCalls = 0;
   const service = new RecipeService(repository, {
-    async generate() {
+    async startGeneration() {
       generateCalls += 1;
-      return { kind: "blocked", field: "ingredients" };
+      return { status: "pending", id: "interaction-blocked" };
+    },
+    async getGeneration() {
+      return { status: "completed", result: { kind: "blocked", field: "ingredients" } };
     }
   });
   const draft = await service.create("Дружній сніданок");
@@ -107,7 +123,8 @@ test("recipe service clears moderated ingredient text from the saved draft", asy
     await service.addIngredient(draft.id, ingredient);
   }
 
-  const result = await service.generate(draft.id);
+  await service.generate(draft.id);
+  const result = await service.pollGeneration(draft.id);
   assert.equal(generateCalls, 1);
   assert.equal(result.blocked, true);
   assert.equal(result.field, "ingredients");
@@ -118,8 +135,11 @@ test("recipe service clears moderated ingredient text from the saved draft", asy
 
 test("recipe service replaces a moderated adventure name and keeps the products", async (t) => {
   const service = new RecipeService(createTestRepository(t), {
-    async generate() {
-      return { kind: "blocked", field: "adventureName" };
+    async startGeneration() {
+      return { status: "pending", id: "interaction-blocked-name" };
+    },
+    async getGeneration() {
+      return { status: "completed", result: { kind: "blocked", field: "adventureName" } };
     }
   });
   const draft = await service.create("Назва для перевірки");
@@ -127,46 +147,139 @@ test("recipe service replaces a moderated adventure name and keeps the products"
     await service.addIngredient(draft.id, ingredient);
   }
 
-  const result = await service.generate(draft.id);
+  await service.generate(draft.id);
+  const result = await service.pollGeneration(draft.id);
   assert.equal(result.recipe.adventureName, "Нова пригода");
   assert.equal(result.recipe.ingredients.length, 5);
 });
 
-test("Gemini text request retries temporary 503 responses", async (t) => {
+test("failed background generation clears its job so the user can retry", async (t) => {
+  let startCalls = 0;
+  const service = new RecipeService(createTestRepository(t), {
+    async startGeneration() {
+      startCalls += 1;
+      return { status: "pending", id: `interaction-${startCalls}` };
+    },
+    async getGeneration() {
+      return { status: "failed" };
+    }
+  });
+  const draft = await service.create("Перевірка повтору");
+  for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
+    await service.addIngredient(draft.id, ingredient);
+  }
+
+  await service.generate(draft.id);
+  await assert.rejects(service.pollGeneration(draft.id), (error) => error.status === 502);
+  assert.equal((await service.requireRecipe(draft.id)).generationInteractionId, null);
+  assert.equal((await service.generate(draft.id)).status, "pending");
+  assert.equal(startCalls, 2);
+});
+
+test("Gemini background request retries temporary 503 responses", async (t) => {
   const originalFetch = global.fetch;
   t.after(() => { global.fetch = originalFetch; });
   let calls = 0;
-  global.fetch = async () => {
+  let requestBody;
+  global.fetch = async (url, options) => {
     calls += 1;
     if (calls === 1) return { ok: false, status: 503 };
+    requestBody = JSON.parse(options.body);
     return {
       ok: true,
       status: 200,
       async json() {
+        return { id: "interaction-1", status: "in_progress" };
+      }
+    };
+  };
+
+  const service = new GeminiRecipeService("test-key", "test instructions");
+  const result = await service.startGeneration("Сніданок", ["яблуко", "йогурт", "мед", "банан", "вівсянка"]);
+  assert.equal(calls, 2);
+  assert.equal(requestBody.background, true);
+  assert.equal(result.status, "pending");
+  assert.equal(result.id, "interaction-1");
+});
+
+test("Gemini background request stops after two failed attempts", async (t) => {
+  const originalFetch = global.fetch;
+  const originalConsoleError = console.error;
+  t.after(() => {
+    global.fetch = originalFetch;
+    console.error = originalConsoleError;
+  });
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    return { ok: false, status: 503 };
+  };
+  console.error = () => {};
+
+  const service = new GeminiRecipeService("test-key", "test instructions");
+  await assert.rejects(
+    service.startGeneration("Сніданок", ["яблуко", "йогурт", "мед", "банан", "вівсянка"]),
+    (error) => error.status === 502
+  );
+  assert.equal(calls, 2);
+});
+
+test("Gemini background request reports timeout without retrying", async (t) => {
+  const originalFetch = global.fetch;
+  const originalConsoleError = console.error;
+  t.after(() => {
+    global.fetch = originalFetch;
+    console.error = originalConsoleError;
+  });
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    const error = new Error("request timed out");
+    error.name = "TimeoutError";
+    throw error;
+  };
+  console.error = () => {};
+
+  const service = new GeminiRecipeService("test-key", "test instructions");
+  await assert.rejects(
+    service.startGeneration("Сніданок", ["яблуко", "йогурт", "мед", "банан", "вівсянка"]),
+    (error) => error.status === 502 && error.message.includes("запустити генерацію")
+  );
+  assert.equal(calls, 1);
+});
+
+test("Gemini generation polling parses completed interaction output", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  let requestUrl;
+  let requestMethod;
+  global.fetch = async (url, options) => {
+    requestUrl = url;
+    requestMethod = options.method;
+    return {
+      ok: true,
+      async json() {
         return {
-          steps: [{
-            type: "model_output",
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                kind: "real",
-                dishName: "Яблучна страва",
-                intro: "Простий рецепт.",
-                quest: "Знайди яблуко.",
-                steps: ["Помий яблуко.", "Наріж яблуко.", "Поклич дорослого."],
-                adultNote: "Готуй поруч із дорослим."
-              })
-            }]
-          }]
+          status: "completed",
+          output_text: JSON.stringify({
+            kind: "real",
+            dishName: "Яблучна страва",
+            intro: "Простий рецепт.",
+            quest: "Знайди яблуко.",
+            steps: ["Помий яблуко.", "Наріж яблуко.", "Поклич дорослого."],
+            adultNote: "Готуй поруч із дорослим."
+          })
         };
       }
     };
   };
 
   const service = new GeminiRecipeService("test-key", "test instructions");
-  const result = await service.generate("Сніданок", ["яблуко", "йогурт", "мед", "банан", "вівсянка"]);
-  assert.equal(calls, 2);
-  assert.equal(result.dishName, "Яблучна страва");
+  const result = await service.getGeneration("interaction-1");
+  assert.equal(requestUrl, "https://generativelanguage.googleapis.com/v1beta/interactions/interaction-1");
+  assert.equal(requestMethod, "GET");
+  assert.equal(result.status, "completed");
+  assert.equal(result.result.dishName, "Яблучна страва");
 });
 
 test("auth service assigns roles and signs role-bearing expiring cookies", () => {
@@ -216,6 +329,65 @@ test("recipe API keeps create and delete permissions separated by role", async (
     pathname: `/api/recipes/${created.body.recipe.id}`,
     cookieHeader: adminCookie
   })).status, 204);
+});
+
+test("unauthenticated session checks are successful but recipe data stays protected", async (t) => {
+  const service = new RecipeService(createTestRepository(t), {
+    async startGeneration() {
+      return { status: "pending", id: "unused" };
+    }
+  });
+  const auth = new AuthService("user-password", "admin-password", "session-secret");
+  const api = new RecipeApi(auth, service);
+
+  const session = await api.handle({ method: "GET", pathname: "/api/session" });
+  assert.equal(session.status, 200);
+  assert.deepEqual(session.body, { authenticated: false });
+  const recipes = await api.handle({ method: "GET", pathname: "/api/recipes" });
+  assert.equal(recipes.status, 401);
+});
+
+test("recipe API starts and polls background generation for the user role", async (t) => {
+  const repository = createTestRepository(t);
+  const recipe = Recipe.create("Смачний сніданок");
+  for (const ingredient of ["яблуко", "йогурт", "мед", "банан", "вівсянка"]) {
+    recipe.addIngredient(ingredient);
+  }
+  await repository.save(recipe);
+  const service = new RecipeService(repository, {
+    async startGeneration() {
+      return { status: "pending", id: "interaction-api-test" };
+    },
+    async getGeneration() {
+      return {
+        status: "completed",
+        result: {
+          kind: "real",
+          dishName: "Смачний сніданок",
+          intro: "Проста страва.",
+          quest: "Збери кошик.",
+          steps: ["Помий продукти.", "Змішай усе.", "Поклич дорослого."],
+          adultNote: "Гаряче готує дорослий."
+        }
+      };
+    }
+  });
+  const auth = new AuthService("user-password", "admin-password", "session-secret");
+  const api = new RecipeApi(auth, service);
+  const login = await api.handle({
+    method: "POST",
+    pathname: "/api/login",
+    readBody: async () => ({ password: "user-password" })
+  });
+  const cookieHeader = login.headers["Set-Cookie"].split(";")[0];
+  const path = `/api/recipes/${recipe.id}/generate`;
+  const started = await api.handle({ method: "POST", pathname: path, cookieHeader });
+  assert.equal(started.body.status, "pending");
+  assert.equal(started.body.recipe.generationInteractionId, undefined);
+
+  const completed = await api.handle({ method: "GET", pathname: path, cookieHeader });
+  assert.equal(completed.body.status, "completed");
+  assert.equal(completed.body.recipe.result.dishName, "Смачний сніданок");
 });
 
 test("Netlify Blobs repository retries conditional-write conflicts without losing recipes", async () => {
